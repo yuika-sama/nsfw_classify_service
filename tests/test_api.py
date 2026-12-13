@@ -5,11 +5,23 @@ from __future__ import annotations
 import io
 from unittest.mock import MagicMock
 
+import pytest
 import torch
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.main import app, classifier
+
+TEST_API_KEY = "test-api-secret-key"
+
+
+@pytest.fixture(autouse=True)
+def _set_test_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_SECRET_KEY", TEST_API_KEY)
+
+
+def _auth_client() -> TestClient:
+    return TestClient(app, headers={"X-API-Key": TEST_API_KEY})
 
 
 def _make_png_bytes(color: tuple[int, int, int] = (120, 180, 220)) -> bytes:
@@ -54,7 +66,7 @@ def test_health_endpoint() -> None:
 
 def test_classify_safe_image() -> None:
     _install_mock_image_model([0.1, 0.0, 5.0, 0.0, 0.1])
-    client = TestClient(app)
+    client = _auth_client()
 
     res = client.post(
         "/classify",
@@ -71,7 +83,7 @@ def test_classify_safe_image() -> None:
 
 def test_classify_nsfw_image() -> None:
     _install_mock_image_model([0.0, 0.2, 0.1, 6.0, 0.1])
-    client = TestClient(app)
+    client = _auth_client()
 
     res = client.post(
         "/classify",
@@ -86,7 +98,7 @@ def test_classify_nsfw_image() -> None:
 
 
 def test_classify_rejects_non_image_content_type() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post(
         "/classify",
         files={"file": ("note.txt", b"hello", "text/plain")},
@@ -96,7 +108,7 @@ def test_classify_rejects_non_image_content_type() -> None:
 
 def test_classify_rejects_corrupted_image() -> None:
     _install_mock_image_model([0.0, 0.0, 5.0, 0.0, 0.0])
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post(
         "/classify",
         files={"file": ("broken.png", b"not-an-image", "image/png")},
@@ -105,7 +117,7 @@ def test_classify_rejects_corrupted_image() -> None:
 
 
 def test_classify_text_safe() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post("/classify-text", json={"text": "Chúc bạn một ngày tốt lành!"})
     assert res.status_code == 200
     body = res.json()
@@ -116,7 +128,7 @@ def test_classify_text_safe() -> None:
 
 
 def test_classify_text_profanity_and_obfuscated() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post("/classify-text", json={"text": "Đồ óc chó đ.m mày v*l"})
     assert res.status_code == 200
     body = res.json()
@@ -127,7 +139,7 @@ def test_classify_text_profanity_and_obfuscated() -> None:
 
 
 def test_classify_text_erotica_story() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post(
         "/classify-text",
         json={"text": "Hắn cởi đồ rồi vuốt ve bầu ngực và làm tình trong tiếng rên rỉ."},
@@ -141,7 +153,7 @@ def test_classify_text_erotica_story() -> None:
 
 
 def test_classify_text_medical_single_term_not_flagged() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post(
         "/classify-text",
         json={"text": "Bác sĩ tư vấn cách chăm sóc sức khỏe âm đạo định kỳ."},
@@ -153,13 +165,13 @@ def test_classify_text_medical_single_term_not_flagged() -> None:
 
 
 def test_classify_text_rejects_empty() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post("/classify-text", json={"text": "   "})
     assert res.status_code == 400
 
 
 def test_classify_text_unaccented_profanity_and_erotica() -> None:
-    client = TestClient(app)
+    client = _auth_client()
 
     res_prof = client.post("/classify-text", json={"text": "dit me may thang oc cho"})
     assert res_prof.status_code == 200
@@ -176,7 +188,7 @@ def test_classify_text_unaccented_profanity_and_erotica() -> None:
 
 
 def test_classify_text_d_instead_of_d_bar() -> None:
-    client = TestClient(app)
+    client = _auth_client()
 
     res_prof = client.post("/classify-text", json={"text": "dịt mẹ mày đồ óc chó"})
     assert res_prof.status_code == 200
@@ -189,7 +201,7 @@ def test_classify_text_d_instead_of_d_bar() -> None:
 
 
 def test_classify_text_no_false_positive_on_common_accented_words() -> None:
-    client = TestClient(app)
+    client = _auth_client()
     res = client.post(
         "/classify-text",
         json={
@@ -237,6 +249,36 @@ def test_text_pool_requires_api_key_and_updates_lexicon(tmp_path, monkeypatch) -
     assert res_ok.status_code == 200
     assert res_ok.json()["added"] == ["từ_test_mới"]
 
-    res_check = client.post("/classify-text", json={"text": "câu có từ_test_mới"})
+    res_check = _auth_client().post("/classify-text", json={"text": "câu có từ_test_mới"})
     assert res_check.status_code == 200
     assert res_check.json()["is_nsfw"] is True
+
+
+def test_classify_requires_api_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_mock_image_model([0.1, 0.0, 5.0, 0.0, 0.1])
+    raw_client = TestClient(app)
+
+    # 1. Missing API_SECRET_KEY in env -> 503
+    monkeypatch.delenv("API_SECRET_KEY", raising=False)
+    res_unconfigured = raw_client.post("/classify-text", json={"text": "xin chào"})
+    assert res_unconfigured.status_code == 503
+
+    # 2. Missing or invalid key -> 401
+    monkeypatch.setenv("API_SECRET_KEY", "prod-secret-999")
+    res_missing = raw_client.post("/classify-text", json={"text": "xin chào"})
+    assert res_missing.status_code == 401
+
+    res_wrong = raw_client.post(
+        "/classify",
+        headers={"X-API-Key": "wrong-key"},
+        files={"file": ("safe.png", _make_png_bytes(), "image/png")},
+    )
+    assert res_wrong.status_code == 401
+
+    # 3. Valid Bearer token or X-API-Key -> 200
+    res_bearer = raw_client.post(
+        "/classify-text",
+        headers={"Authorization": "Bearer prod-secret-999"},
+        json={"text": "xin chào"},
+    )
+    assert res_bearer.status_code == 200

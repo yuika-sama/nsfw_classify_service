@@ -37,13 +37,13 @@ class TextPoolUpdateRequest(BaseModel):
     terms: list[str]
 
 
-def require_text_pool_key(request: Request) -> None:
-    """Verify TEXT_POOL_API_KEY via X-API-Key or Authorization: Bearer <key>."""
-    expected_key = os.getenv("TEXT_POOL_API_KEY", "").strip()
+def _verify_env_api_key(request: Request, env_var: str) -> None:
+    """Verify a configured secret key via X-API-Key or Authorization: Bearer <key>."""
+    expected_key = os.getenv(env_var, "").strip()
     if not expected_key:
         raise HTTPException(
             status_code=503,
-            detail="TEXT_POOL_API_KEY is not configured in .env / environment.",
+            detail=f"{env_var} is not configured in .env / environment.",
         )
 
     x_api_key = request.headers.get("x-api-key", "").strip()
@@ -55,7 +55,17 @@ def require_text_pool_key(request: Request) -> None:
     if not provided or not hmac.compare_digest(
         provided.encode("utf-8"), expected_key.encode("utf-8")
     ):
-        raise HTTPException(status_code=401, detail="Invalid TEXT_POOL_API_KEY.")
+        raise HTTPException(status_code=401, detail=f"Invalid {env_var}.")
+
+
+def require_api_key(request: Request) -> None:
+    """Verify API_SECRET_KEY for classification endpoints."""
+    _verify_env_api_key(request, "API_SECRET_KEY")
+
+
+def require_text_pool_key(request: Request) -> None:
+    """Verify TEXT_POOL_API_KEY for lexicon update endpoint."""
+    _verify_env_api_key(request, "TEXT_POOL_API_KEY")
 
 
 @asynccontextmanager
@@ -85,6 +95,8 @@ def health() -> dict[str, object]:
     """Liveness and model readiness endpoint."""
     return {
         "status": "ok",
+        "auth_required": True,
+        "auth_configured": bool(os.getenv("API_SECRET_KEY", "").strip()),
         "model": settings.model_name,
         "model_loaded": classifier.is_loaded,
         "text_model": settings.text_model_name,
@@ -92,7 +104,7 @@ def health() -> dict[str, object]:
     }
 
 
-@app.post("/classify")
+@app.post("/classify", dependencies=[Depends(require_api_key)])
 async def classify(file: UploadFile = File(...)) -> dict[str, object]:
     """Classify an uploaded image as Safe or NSFW with confidence scores and latency."""
     if file.content_type and not file.content_type.startswith("image/"):
@@ -115,7 +127,7 @@ async def classify(file: UploadFile = File(...)) -> dict[str, object]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/classify-text")
+@app.post("/classify-text", dependencies=[Depends(require_api_key)])
 async def classify_text(payload: TextClassifyRequest) -> dict[str, object]:
     """Classify Vietnamese text for profanity and explicit 18+ content."""
     try:

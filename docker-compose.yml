@@ -13,6 +13,7 @@ services:
       - TEXT_TOXIC_THRESHOLD=0.50
       - MAX_IMAGE_SIZE_MB=20
       - MAX_TEXT_LENGTH=20000
+      - API_SECRET_KEY=${API_SECRET_KEY:-}
       - TEXT_POOL_API_KEY=${TEXT_POOL_API_KEY:-}
     volumes:
       - hf_cache:/app/.cache/huggingface

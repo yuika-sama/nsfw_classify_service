@@ -77,6 +77,7 @@ docker compose up --build
 | `TEXT_MODEL_NAME` | `vi-nsfw-lexicon-b64-v1` | Vietnamese text NSFW engine identifier |
 | `TEXT_TOXIC_THRESHOLD` | `0.50` | Score threshold to flag text as `is_nsfw` |
 | `MAX_TEXT_LENGTH` | `20000` | Maximum allowed input text characters |
+| `API_SECRET_KEY` | *(unset)* | Secret key in `.env` required by `POST /classify` and `POST /classify-text` (`X-API-Key` or `Authorization: Bearer`) |
 | `TEXT_POOL_API_KEY` | *(unset)* | Secret key in `.env` required by `POST /text-pool` |
 | `PRELOAD_MODEL` | `false` (`true` in `docker-compose.yml`) | Load models at startup instead of first request |
 | `MAX_IMAGE_SIZE_MB` | `20` | Maximum allowed upload size in MB |

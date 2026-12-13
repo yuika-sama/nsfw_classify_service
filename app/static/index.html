@@ -315,6 +315,38 @@
       font-size: 0.9rem;
     }
     .error-box.visible { display: block; }
+
+    .api-key-bar {
+      display: flex;
+      gap: 0.65rem;
+      align-items: center;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem 1.1rem;
+    }
+
+    .api-key-bar label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .api-key-bar input {
+      flex: 1;
+      min-width: 200px;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: monospace;
+      font-size: 0.88rem;
+      outline: none;
+    }
+    .api-key-bar input:focus { border-color: var(--primary); }
   </style>
 </head>
 <body>
@@ -329,6 +361,12 @@
         <span id="healthText">Đang kiểm tra API...</span>
       </div>
     </header>
+
+    <div class="api-key-bar">
+      <label for="apiKeyInput">API Secret Key:</label>
+      <input type="password" id="apiKeyInput" placeholder="Nhập API_SECRET_KEY (X-API-Key) để gọi API..." autocomplete="off" />
+      <button class="btn-secondary" id="toggleKeyBtn" type="button">Hiện</button>
+    </div>
 
     <div class="tabs">
       <button class="tab-btn active" id="tabImage" type="button">Kiểm Duyệt Ảnh</button>
@@ -425,8 +463,26 @@
     const scoresList = document.getElementById("scoresList");
     const healthDot = document.getElementById("healthDot");
     const healthText = document.getElementById("healthText");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const toggleKeyBtn = document.getElementById("toggleKeyBtn");
 
     let selectedFile = null;
+
+    const STORAGE_KEY = "nsfw_api_secret_key";
+    apiKeyInput.value = localStorage.getItem(STORAGE_KEY) || "";
+    apiKeyInput.addEventListener("input", () => {
+      localStorage.setItem(STORAGE_KEY, apiKeyInput.value.trim());
+    });
+    toggleKeyBtn.addEventListener("click", () => {
+      const isPassword = apiKeyInput.type === "password";
+      apiKeyInput.type = isPassword ? "text" : "password";
+      toggleKeyBtn.textContent = isPassword ? "Ẩn" : "Hiện";
+    });
+
+    function getAuthHeaders(extra = {}) {
+      const key = apiKeyInput.value.trim();
+      return key ? { ...extra, "X-API-Key": key } : { ...extra };
+    }
 
     function switchTab(mode) {
       clearError();
@@ -612,7 +668,11 @@
         const formData = new FormData();
         formData.append("file", selectedFile);
 
-        const res = await fetch("/classify", { method: "POST", body: formData });
+        const res = await fetch("/classify", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: formData
+        });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.detail || "Phân loại ảnh thất bại");
@@ -645,7 +705,7 @@
       try {
         const res = await fetch("/classify-text", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ text })
         });
         const data = await res.json();
