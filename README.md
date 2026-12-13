@@ -20,10 +20,12 @@ Standalone CPU-based NSFW image and Vietnamese text moderation microservice, pow
 nsfw_classify_service/
 ├── app/
 │   ├── __init__.py
+│   ├── auth.py                # Secret key verification (API_SECRET_KEY, TEXT_POOL_API_KEY)
 │   ├── classifier.py          # SigLIP CPU image classifier (lazy/preload, cache recovery)
-│   ├── text_classifier.py     # Runtime base64 Vietnamese NSFW text classifier
+│   ├── text_classifier.py     # Runtime base64 Aho-Corasick Vietnamese NSFW text classifier
 │   ├── config.py              # Labels, thresholds, env settings
-│   ├── main.py                # FastAPI endpoints, API key auth & static UI serving
+│   ├── schemas.py             # Pydantic request schemas
+│   ├── main.py                # FastAPI endpoints & static UI serving
 │   ├── data/
 │   │   └── vi_nsfw_lexicon.b64
 │   └── static/

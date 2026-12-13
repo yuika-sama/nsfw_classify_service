@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -67,10 +68,85 @@ class InvalidLexiconUpdateError(ValueError):
 
 
 @dataclass(frozen=True)
-class _TermMatcher:
-    exact: re.Pattern[str]
-    d_variant: re.Pattern[str] | None
-    unaccented: re.Pattern[str] | None
+class _PatternEntry:
+    category: str
+    term_id: int
+    canonical_term: str
+    variant_type: str  # "exact" | "d_variant" | "unaccented"
+    length: int
+
+
+class _AhoCorasickAutomaton:
+    """Pure-Python Aho-Corasick multi-pattern matcher with word-boundary validation."""
+
+    def __init__(self) -> None:
+        self._goto: list[dict[str, int]] = [{}]
+        self._fail: list[int] = [0]
+        self._out: list[list[_PatternEntry]] = [[]]
+        self._built = False
+
+    def add_pattern(self, pattern: str, entry: _PatternEntry) -> None:
+        state = 0
+        for ch in pattern:
+            nxt = self._goto[state].get(ch)
+            if nxt is None:
+                nxt = len(self._goto)
+                self._goto[state][ch] = nxt
+                self._goto.append({})
+                self._fail.append(0)
+                self._out.append([])
+            state = nxt
+        self._out[state].append(entry)
+        self._built = False
+
+    def build(self) -> None:
+        queue: deque[int] = deque()
+        for nxt in self._goto[0].values():
+            self._fail[nxt] = 0
+            queue.append(nxt)
+
+        while queue:
+            state = queue.popleft()
+            for ch, nxt in self._goto[state].items():
+                queue.append(nxt)
+                fail = self._fail[state]
+                while fail != 0 and ch not in self._goto[fail]:
+                    fail = self._fail[fail]
+                self._fail[nxt] = self._goto[fail].get(ch, 0)
+                if self._out[self._fail[nxt]]:
+                    self._out[nxt].extend(self._out[self._fail[nxt]])
+
+        self._built = True
+
+    @staticmethod
+    def _is_word_char(ch: str) -> bool:
+        return ch.isalnum() or ch == "_"
+
+    def search_boundary_hits(
+        self, text: str, *, allowed_variants: frozenset[str]
+    ) -> list[_PatternEntry]:
+        if not self._built:
+            self.build()
+        hits: list[_PatternEntry] = []
+        state = 0
+        n = len(text)
+        for idx, ch in enumerate(text):
+            while state != 0 and ch not in self._goto[state]:
+                state = self._fail[state]
+            state = self._goto[state].get(ch, 0)
+            if not self._out[state]:
+                continue
+            for entry in self._out[state]:
+                if entry.variant_type not in allowed_variants:
+                    continue
+                start = idx - entry.length + 1
+                end = idx + 1
+                if start > 0 and self._is_word_char(text[start - 1]):
+                    continue
+                if end < n and self._is_word_char(text[end]):
+                    continue
+                hits.append(entry)
+        return hits
 
 
 def _strip_accents(text: str) -> str:
@@ -79,40 +155,38 @@ def _strip_accents(text: str) -> str:
     return unicodedata.normalize("NFC", stripped).replace("đ", "d")
 
 
-def _word_pattern(term: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.UNICODE)
+def _build_automaton(raw: dict[str, list[str]]) -> _AhoCorasickAutomaton:
+    automaton = _AhoCorasickAutomaton()
+    term_id = 0
+    for category in VALID_LEXICON_CATEGORIES:
+        for raw_term in raw.get(category, []):
+            term = unicodedata.normalize("NFC", raw_term).lower().strip()
+            term = _OBFUSCATION_RE.sub("", term)
+            if not term:
+                continue
 
-
-def _compile_matchers(terms: list[str]) -> list[_TermMatcher]:
-    matchers: list[_TermMatcher] = []
-    for raw_term in terms:
-        term = unicodedata.normalize("NFC", raw_term).lower().strip()
-        term = _OBFUSCATION_RE.sub("", term)
-        if not term:
-            continue
-
-        d_term = term.replace("đ", "d")
-        d_variant = (
-            _word_pattern(d_term)
-            if d_term != term and d_term not in _AMBIGUOUS_D_VARIANTS
-            else None
-        )
-
-        unacc_term = _strip_accents(term)
-        unaccented = (
-            _word_pattern(unacc_term)
-            if unacc_term not in _AMBIGUOUS_UNACCENTED
-            else None
-        )
-
-        matchers.append(
-            _TermMatcher(
-                exact=_word_pattern(term),
-                d_variant=d_variant,
-                unaccented=unaccented,
+            term_id += 1
+            automaton.add_pattern(
+                term,
+                _PatternEntry(category, term_id, term, "exact", len(term)),
             )
-        )
-    return matchers
+
+            d_term = term.replace("đ", "d")
+            if d_term != term and d_term not in _AMBIGUOUS_D_VARIANTS:
+                automaton.add_pattern(
+                    d_term,
+                    _PatternEntry(category, term_id, term, "d_variant", len(d_term)),
+                )
+
+            unacc_term = _strip_accents(term)
+            if unacc_term not in _AMBIGUOUS_UNACCENTED:
+                automaton.add_pattern(
+                    unacc_term,
+                    _PatternEntry(category, term_id, term, "unaccented", len(unacc_term)),
+                )
+
+    automaton.build()
+    return automaton
 
 
 class VietnameseTextNSFWClassifier:
@@ -126,10 +200,7 @@ class VietnameseTextNSFWClassifier:
         self.config = config
         self.lexicon_path = lexicon_path
         self._lock = threading.Lock()
-        self._profanity_strong: list[_TermMatcher] = []
-        self._profanity_mild: list[_TermMatcher] = []
-        self._erotica_explicit: list[_TermMatcher] = []
-        self._erotica_context: list[_TermMatcher] = []
+        self._automaton = _AhoCorasickAutomaton()
         self.reload()
         self.is_loaded = True
 
@@ -144,10 +215,7 @@ class VietnameseTextNSFWClassifier:
         self.lexicon_path.write_text(encoded, encoding="ascii")
 
     def _apply_lexicon(self, raw: dict[str, list[str]]) -> None:
-        self._profanity_strong = _compile_matchers(raw.get("profanity_strong", []))
-        self._profanity_mild = _compile_matchers(raw.get("profanity_mild", []))
-        self._erotica_explicit = _compile_matchers(raw.get("erotica_explicit", []))
-        self._erotica_context = _compile_matchers(raw.get("erotica_context", []))
+        self._automaton = _build_automaton(raw)
 
     def reload(self) -> None:
         """Decode base64 lexicon at runtime and recompile regex matchers."""
@@ -209,22 +277,6 @@ class VietnameseTextNSFWClassifier:
         return _WHITESPACE_RE.sub(" ", normalized).strip()
 
     @staticmethod
-    def _count_hits(
-        matchers: list[_TermMatcher],
-        chunk: str,
-        unaccented_chunk: str,
-    ) -> int:
-        total = 0
-        for m in matchers:
-            hits = len(m.exact.findall(chunk))
-            if m.d_variant is not None:
-                hits = max(hits, len(m.d_variant.findall(chunk)))
-            if m.unaccented is not None:
-                hits = max(hits, len(m.unaccented.findall(unaccented_chunk)))
-            total += hits
-        return total
-
-    @staticmethod
     def _chunk_words(text: str, chunk_size: int = 250) -> list[str]:
         words = text.split(" ")
         if len(words) <= chunk_size:
@@ -236,10 +288,30 @@ class VietnameseTextNSFWClassifier:
 
     def _score_chunk(self, chunk: str) -> tuple[float, float]:
         unaccented_chunk = _strip_accents(chunk)
-        strong_prof = self._count_hits(self._profanity_strong, chunk, unaccented_chunk)
-        mild_prof = self._count_hits(self._profanity_mild, chunk, unaccented_chunk)
-        explicit_ero = self._count_hits(self._erotica_explicit, chunk, unaccented_chunk)
-        context_ero = self._count_hits(self._erotica_context, chunk, unaccented_chunk)
+        exact_hits = self._automaton.search_boundary_hits(
+            chunk, allowed_variants=frozenset({"exact", "d_variant"})
+        )
+        unacc_hits = self._automaton.search_boundary_hits(
+            unaccented_chunk, allowed_variants=frozenset({"unaccented"})
+        )
+
+        exact_counts: dict[tuple[str, int], int] = {}
+        unacc_counts: dict[tuple[str, int], int] = {}
+        for entry in exact_hits:
+            key = (entry.category, entry.term_id)
+            exact_counts[key] = exact_counts.get(key, 0) + 1
+        for entry in unacc_hits:
+            key = (entry.category, entry.term_id)
+            unacc_counts[key] = unacc_counts.get(key, 0) + 1
+
+        totals = {cat: 0 for cat in VALID_LEXICON_CATEGORIES}
+        for key in set(exact_counts) | set(unacc_counts):
+            totals[key[0]] += max(exact_counts.get(key, 0), unacc_counts.get(key, 0))
+
+        strong_prof = totals["profanity_strong"]
+        mild_prof = totals["profanity_mild"]
+        explicit_ero = totals["erotica_explicit"]
+        context_ero = totals["erotica_context"]
 
         profanity_raw = strong_prof * 0.85 + mild_prof * 0.35
         if explicit_ero > 0:

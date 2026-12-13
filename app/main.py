@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import hmac
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
 
+from app.auth import require_api_key, require_text_pool_key
 from app.classifier import InvalidImageError, NSFWClassifier
 from app.config import settings
+from app.schemas import TextClassifyRequest, TextPoolUpdateRequest
 from app.text_classifier import (
     InvalidLexiconUpdateError,
     InvalidTextError,
@@ -22,50 +22,6 @@ from app.text_classifier import (
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 classifier = NSFWClassifier(settings)
 text_classifier = VietnameseTextNSFWClassifier(settings)
-
-
-class TextClassifyRequest(BaseModel):
-    """Request payload for text NSFW / toxicity classification."""
-
-    text: str
-
-
-class TextPoolUpdateRequest(BaseModel):
-    """Request payload to append new terms to the base64 text pool."""
-
-    category: str
-    terms: list[str]
-
-
-def _verify_env_api_key(request: Request, env_var: str) -> None:
-    """Verify a configured secret key via X-API-Key or Authorization: Bearer <key>."""
-    expected_key = os.getenv(env_var, "").strip()
-    if not expected_key:
-        raise HTTPException(
-            status_code=503,
-            detail=f"{env_var} is not configured in .env / environment.",
-        )
-
-    x_api_key = request.headers.get("x-api-key", "").strip()
-    auth_header = request.headers.get("authorization", "").strip()
-    bearer_token = (
-        auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-    )
-    provided = x_api_key or bearer_token
-    if not provided or not hmac.compare_digest(
-        provided.encode("utf-8"), expected_key.encode("utf-8")
-    ):
-        raise HTTPException(status_code=401, detail=f"Invalid {env_var}.")
-
-
-def require_api_key(request: Request) -> None:
-    """Verify API_SECRET_KEY for classification endpoints."""
-    _verify_env_api_key(request, "API_SECRET_KEY")
-
-
-def require_text_pool_key(request: Request) -> None:
-    """Verify TEXT_POOL_API_KEY for lexicon update endpoint."""
-    _verify_env_api_key(request, "TEXT_POOL_API_KEY")
 
 
 @asynccontextmanager
