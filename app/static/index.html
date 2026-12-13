@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiểm Duyệt Ảnh NSFW — Demo</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --safe: #10b981;
+      --safe-bg: rgba(16, 185, 129, 0.14);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --nsfw: #ef4444;
+      --nsfw-bg: rgba(239, 68, 68, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 0.25rem;
+    }
+
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--safe); }
+    .dot.err { background: var(--nsfw); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 2.25rem 1.25rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: var(--surface-2);
+    }
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: rgba(59, 130, 246, 0.08);
+    }
+    .dropzone p { color: var(--muted); font-size: 0.95rem; margin-top: 0.5rem; }
+    .dropzone strong { color: var(--text); }
+
+    input[type="file"] { display: none; }
+
+    .preview-wrap {
+      display: none;
+      margin-top: 1.25rem;
+      gap: 1.25rem;
+      align-items: center;
+      flex-direction: column;
+    }
+    .preview-wrap.visible { display: flex; }
+
+    .preview-img {
+      max-height: 280px;
+      max-width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      object-fit: contain;
+      background: var(--surface-2);
+    }
+
+    .actions {
+      display: flex;
+      gap: 0.75rem;
+      width: 100%;
+      justify-content: center;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.35rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
+
+    .result-card { display: none; }
+    .result-card.visible { display: block; }
+
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 1rem;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      letter-spacing: 0.02em;
+    }
+    .badge.safe { background: var(--safe-bg); color: var(--safe); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.nsfw { background: var(--nsfw-bg); color: var(--nsfw); }
+
+    .assessment-banner {
+      padding: 0.95rem 1.1rem;
+      border-radius: 10px;
+      margin-bottom: 1.25rem;
+      font-size: 0.92rem;
+      line-height: 1.5;
+      border: 1px solid transparent;
+    }
+    .assessment-banner.safe {
+      background: var(--safe-bg);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #a7f3d0;
+    }
+    .assessment-banner.warn {
+      background: var(--warn-bg);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+    }
+    .assessment-banner.nsfw {
+      background: var(--nsfw-bg);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+    .assessment-banner strong { display: block; margin-bottom: 0.2rem; }
+
+    .metrics {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .metrics strong { color: var(--text); }
+
+    .scores-title {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 0.85rem;
+      font-weight: 600;
+    }
+
+    .scores-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .score-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .score-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.88rem;
+    }
+
+    .bar-track {
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--primary);
+      transition: width 0.35s ease;
+    }
+    .bar-fill.bad { background: var(--nsfw); }
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.good { background: var(--safe); }
+
+    .error-box {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      background: var(--nsfw-bg);
+      color: #fca5a5;
+      font-size: 0.9rem;
+    }
+    .error-box.visible { display: block; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div>
+        <h1>Kiểm Duyệt Ảnh NSFW</h1>
+        <p class="subtitle">Tải ảnh lên để kiểm tra mức độ an toàn, điểm tin cậy và thời gian xử lý.</p>
+      </div>
+      <div class="health-pill" id="healthPill">
+        <span class="dot" id="healthDot"></span>
+        <span id="healthText">Đang kiểm tra API...</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="dropzone" id="dropzone">
+        <strong>Nhấn để chọn ảnh</strong>
+        <p>hoặc kéo &amp; thả tệp PNG, JPG, JPEG, WEBP vào đây</p>
+        <input type="file" id="fileInput" accept="image/*" />
+      </div>
+
+      <div class="preview-wrap" id="previewWrap">
+        <img id="previewImg" class="preview-img" alt="Ảnh xem trước" />
+        <div class="actions">
+          <button class="btn-primary" id="classifyBtn" type="button">Phân Loại Ảnh</button>
+          <button class="btn-secondary" id="clearBtn" type="button">Xóa</button>
+        </div>
+      </div>
+
+      <div class="error-box" id="errorBox"></div>
+    </section>
+
+    <section class="card result-card" id="resultCard">
+      <div class="result-header">
+        <span class="badge" id="verdictBadge">AN TOÀN</span>
+        <div class="metrics">
+          <span>Nhãn cao nhất: <strong id="topLabel">-</strong></span>
+          <span>Độ tin cậy: <strong id="confidenceVal">-</strong></span>
+          <span>Độ trễ: <strong id="latencyVal">-</strong></span>
+        </div>
+      </div>
+
+      <div class="assessment-banner" id="assessmentBanner">
+        <strong id="assessmentTitle"></strong>
+        <span id="assessmentDesc"></span>
+      </div>
+
+      <div class="scores-title">Chi tiết điểm từng phân loại</div>
+      <div class="scores-list" id="scoresList"></div>
+    </section>
+  </main>
+
+  <script>
+    const LABEL_VI = {
+      "Normal": "Bình thường (An toàn)",
+      "Anime Picture": "Ảnh Anime",
+      "Enticing or Sensual": "Gợi cảm / Nhạy cảm nhẹ",
+      "Hentai": "Hentai (18+)",
+      "Pornography": "Khiêu dâm (18+)"
+    };
+    const BAD_LABELS = new Set(["Pornography", "Hentai"]);
+    const WARN_LABELS = new Set(["Enticing or Sensual"]);
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const previewWrap = document.getElementById("previewWrap");
+    const previewImg = document.getElementById("previewImg");
+    const classifyBtn = document.getElementById("classifyBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const errorBox = document.getElementById("errorBox");
+    const resultCard = document.getElementById("resultCard");
+    const verdictBadge = document.getElementById("verdictBadge");
+    const assessmentBanner = document.getElementById("assessmentBanner");
+    const assessmentTitle = document.getElementById("assessmentTitle");
+    const assessmentDesc = document.getElementById("assessmentDesc");
+    const topLabelEl = document.getElementById("topLabel");
+    const confidenceEl = document.getElementById("confidenceVal");
+    const latencyEl = document.getElementById("latencyVal");
+    const scoresList = document.getElementById("scoresList");
+    const healthDot = document.getElementById("healthDot");
+    const healthText = document.getElementById("healthText");
+
+    let selectedFile = null;
+
+    function formatLabel(label) {
+      return LABEL_VI[label] ? `${LABEL_VI[label]} (${label})` : label;
+    }
+
+    function renderAssessment(data) {
+      const pornScore = data.scores["Pornography"] || 0;
+      const hentaiScore = data.scores["Hentai"] || 0;
+      const sensualScore = data.scores["Enticing or Sensual"] || 0;
+
+      if (data.is_nsfw) {
+        if (pornScore >= 0.5 || hentaiScore >= 0.5 || BAD_LABELS.has(data.top_label)) {
+          verdictBadge.textContent = "CẢNH BÁO: NỘI DUNG NSFW (18+)";
+          verdictBadge.className = "badge nsfw";
+          assessmentBanner.className = "assessment-banner nsfw";
+          assessmentTitle.textContent = "Không đạt kiểm duyệt — Cần chặn hoặc ẩn nội dung";
+          assessmentDesc.textContent =
+            `Phát hiện dấu hiệu nội dung người lớn/nhạy cảm nghiêm trọng (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Khuyến nghị từ chối hiển thị ảnh này.`;
+        } else {
+          verdictBadge.textContent = "CẢNH BÁO: NHẠY CẢM / GỢI CẢM";
+          verdictBadge.className = "badge warn";
+          assessmentBanner.className = "assessment-banner warn";
+          assessmentTitle.textContent = "Cần xem xét thủ công hoặc hạn chế hiển thị";
+          assessmentDesc.textContent =
+            `Ảnh có yếu tố gợi cảm vượt ngưỡng an toàn (${(sensualScore * 100).toFixed(1)}%). Khuyến nghị gắn cảnh báo hoặc kiểm tra lại trước khi xuất bản.`;
+        }
+      } else if (sensualScore >= 0.35) {
+        verdictBadge.textContent = "AN TOÀN (LƯU Ý NHẸ)";
+        verdictBadge.className = "badge warn";
+        assessmentBanner.className = "assessment-banner warn";
+        assessmentTitle.textContent = "Đạt ngưỡng an toàn nhưng có yếu tố gợi cảm nhẹ";
+        assessmentDesc.textContent =
+          `Ảnh được phân loại an toàn (${formatLabel(data.top_label)}), tuy nhiên điểm gợi cảm ở mức ${(sensualScore * 100).toFixed(1)}%. Cân nhắc nếu áp dụng cho môi trường nghiêm ngặt.`;
+      } else {
+        verdictBadge.textContent = "AN TOÀN";
+        verdictBadge.className = "badge safe";
+        assessmentBanner.className = "assessment-banner safe";
+        assessmentTitle.textContent = "Đạt kiểm duyệt — Nội dung phù hợp";
+        assessmentDesc.textContent =
+          `Không phát hiện nội dung NSFW (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Ảnh an toàn để sử dụng.`;
+      }
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error("Unhealthy");
+        const data = await res.json();
+        healthDot.className = "dot ok";
+        healthText.textContent = data.model_loaded ? "API Sẵn Sàng (Đã tải model)" : "API Sẵn Sàng (Tải khi dùng)";
+      } catch {
+        healthDot.className = "dot err";
+        healthText.textContent = "Mất kết nối API";
+      }
+    }
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.add("visible");
+    }
+
+    function clearError() {
+      errorBox.textContent = "";
+      errorBox.classList.remove("visible");
+    }
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith("image/")) {
+        showError("Vui lòng chọn đúng định dạng tệp hình ảnh (PNG, JPG, WEBP...).");
+        return;
+      }
+      clearError();
+      selectedFile = file;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        previewImg.src = e.target.result;
+        previewWrap.classList.add("visible");
+      };
+      reader.readAsDataURL(file);
+      resultCard.classList.remove("visible");
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      selectedFile = null;
+      fileInput.value = "";
+      previewWrap.classList.remove("visible");
+      resultCard.classList.remove("visible");
+      clearError();
+    });
+
+    classifyBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      clearError();
+      classifyBtn.disabled = true;
+      classifyBtn.textContent = "Đang phân tích...";
+
+      try {
+        const formData = new FormData();
+        formData.append("file", selectedFile);
+
+        const res = await fetch("/classify", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Phân loại thất bại");
+        }
+
+        renderAssessment(data);
+        topLabelEl.textContent = LABEL_VI[data.top_label] || data.top_label;
+        confidenceEl.textContent = `${(data.confidence * 100).toFixed(2)}%`;
+        latencyEl.textContent = `${data.latency_ms} ms`;
+
+        scoresList.innerHTML = "";
+        const sorted = Object.entries(data.scores).sort((a, b) => b[1] - a[1]);
+        for (const [label, score] of sorted) {
+          const pct = (score * 100).toFixed(2);
+          const barClass = BAD_LABELS.has(label)
+            ? "bad"
+            : WARN_LABELS.has(label)
+              ? "warn"
+              : (label === "Normal" ? "good" : "");
+          const row = document.createElement("div");
+          row.className = "score-row";
+          row.innerHTML = `
+            <div class="score-label">
+              <span>${formatLabel(label)}</span>
+              <span>${pct}%</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill ${barClass}" style="width: ${pct}%"></div>
+            </div>
+          `;
+          scoresList.appendChild(row);
+        }
+
+        resultCard.classList.add("visible");
+        checkHealth();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        classifyBtn.disabled = false;
+        classifyBtn.textContent = "Phân Loại Ảnh";
+      }
+    });
+
+    checkHealth();
+  </script>
+</body>
+</html>
