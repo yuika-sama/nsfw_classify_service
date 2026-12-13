@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kiểm Duyệt Ảnh NSFW — Demo</title>
+  <title>Kiểm Duyệt Ảnh &amp; Văn Bản NSFW — Demo</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -83,12 +83,41 @@
     .dot.ok { background: var(--safe); }
     .dot.err { background: var(--nsfw); }
 
+    .tabs {
+      display: flex;
+      gap: 0.5rem;
+      background: var(--surface);
+      padding: 0.35rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 0.6rem 1rem;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background 0.2s, color 0.2s;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 1.5rem;
     }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
 
     .dropzone {
       border: 2px dashed var(--border);
@@ -107,6 +136,22 @@
     .dropzone strong { color: var(--text); }
 
     input[type="file"] { display: none; }
+
+    textarea {
+      width: 100%;
+      min-height: 140px;
+      resize: vertical;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 0.9rem 1rem;
+      font-family: inherit;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      outline: none;
+    }
+    textarea:focus { border-color: var(--primary); }
 
     .preview-wrap {
       display: none;
@@ -131,6 +176,7 @@
       gap: 0.75rem;
       width: 100%;
       justify-content: center;
+      margin-top: 1rem;
     }
 
     button {
@@ -275,8 +321,8 @@
   <main class="container">
     <header>
       <div>
-        <h1>Kiểm Duyệt Ảnh NSFW</h1>
-        <p class="subtitle">Tải ảnh lên để kiểm tra mức độ an toàn, điểm tin cậy và thời gian xử lý.</p>
+        <h1>Kiểm Duyệt Ảnh &amp; Văn Bản NSFW</h1>
+        <p class="subtitle">Kiểm tra mức độ an toàn cho hình ảnh và văn bản đa ngôn ngữ.</p>
       </div>
       <div class="health-pill" id="healthPill">
         <span class="dot" id="healthDot"></span>
@@ -284,18 +330,33 @@
       </div>
     </header>
 
+    <div class="tabs">
+      <button class="tab-btn active" id="tabImage" type="button">Kiểm Duyệt Ảnh</button>
+      <button class="tab-btn" id="tabText" type="button">Kiểm Duyệt Văn Bản</button>
+    </div>
+
     <section class="card">
-      <div class="dropzone" id="dropzone">
-        <strong>Nhấn để chọn ảnh</strong>
-        <p>hoặc kéo &amp; thả tệp PNG, JPG, JPEG, WEBP vào đây</p>
-        <input type="file" id="fileInput" accept="image/*" />
+      <div class="panel active" id="panelImage">
+        <div class="dropzone" id="dropzone">
+          <strong>Nhấn để chọn ảnh</strong>
+          <p>hoặc kéo &amp; thả tệp PNG, JPG, JPEG, WEBP vào đây</p>
+          <input type="file" id="fileInput" accept="image/*" />
+        </div>
+
+        <div class="preview-wrap" id="previewWrap">
+          <img id="previewImg" class="preview-img" alt="Ảnh xem trước" />
+          <div class="actions">
+            <button class="btn-primary" id="classifyBtn" type="button">Phân Loại Ảnh</button>
+            <button class="btn-secondary" id="clearBtn" type="button">Xóa</button>
+          </div>
+        </div>
       </div>
 
-      <div class="preview-wrap" id="previewWrap">
-        <img id="previewImg" class="preview-img" alt="Ảnh xem trước" />
+      <div class="panel" id="panelText">
+        <textarea id="textInput" placeholder="Nhập văn bản cần kiểm duyệt (hỗ trợ đa ngôn ngữ: tiếng Việt, tiếng Anh, ...)"></textarea>
         <div class="actions">
-          <button class="btn-primary" id="classifyBtn" type="button">Phân Loại Ảnh</button>
-          <button class="btn-secondary" id="clearBtn" type="button">Xóa</button>
+          <button class="btn-primary" id="classifyTextBtn" type="button">Kiểm Tra Văn Bản</button>
+          <button class="btn-secondary" id="clearTextBtn" type="button">Xóa</button>
         </div>
       </div>
 
@@ -328,10 +389,18 @@
       "Anime Picture": "Ảnh Anime",
       "Enticing or Sensual": "Gợi cảm / Nhạy cảm nhẹ",
       "Hentai": "Hentai (18+)",
-      "Pornography": "Khiêu dâm (18+)"
+      "Pornography": "Khiêu dâm (18+)",
+      "clean": "Bình thường (An toàn)",
+      "profanity": "Chửi bậy / Tục tĩu",
+      "erotica": "Truyện sex / Nội dung 18+"
     };
-    const BAD_LABELS = new Set(["Pornography", "Hentai"]);
+    const BAD_LABELS = new Set(["Pornography", "Hentai", "profanity", "erotica"]);
     const WARN_LABELS = new Set(["Enticing or Sensual"]);
+
+    const tabImage = document.getElementById("tabImage");
+    const tabText = document.getElementById("tabText");
+    const panelImage = document.getElementById("panelImage");
+    const panelText = document.getElementById("panelText");
 
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("fileInput");
@@ -339,6 +408,11 @@
     const previewImg = document.getElementById("previewImg");
     const classifyBtn = document.getElementById("classifyBtn");
     const clearBtn = document.getElementById("clearBtn");
+
+    const textInput = document.getElementById("textInput");
+    const classifyTextBtn = document.getElementById("classifyTextBtn");
+    const clearTextBtn = document.getElementById("clearTextBtn");
+
     const errorBox = document.getElementById("errorBox");
     const resultCard = document.getElementById("resultCard");
     const verdictBadge = document.getElementById("verdictBadge");
@@ -354,46 +428,116 @@
 
     let selectedFile = null;
 
+    function switchTab(mode) {
+      clearError();
+      resultCard.classList.remove("visible");
+      const isImage = mode === "image";
+      tabImage.classList.toggle("active", isImage);
+      tabText.classList.toggle("active", !isImage);
+      panelImage.classList.toggle("active", isImage);
+      panelText.classList.toggle("active", !isImage);
+    }
+
+    tabImage.addEventListener("click", () => switchTab("image"));
+    tabText.addEventListener("click", () => switchTab("text"));
+
     function formatLabel(label) {
       return LABEL_VI[label] ? `${LABEL_VI[label]} (${label})` : label;
     }
 
-    function renderAssessment(data) {
-      const pornScore = data.scores["Pornography"] || 0;
-      const hentaiScore = data.scores["Hentai"] || 0;
-      const sensualScore = data.scores["Enticing or Sensual"] || 0;
-
-      if (data.is_nsfw) {
-        if (pornScore >= 0.5 || hentaiScore >= 0.5 || BAD_LABELS.has(data.top_label)) {
-          verdictBadge.textContent = "CẢNH BÁO: NỘI DUNG NSFW (18+)";
+    function renderResult(data, mode) {
+      if (mode === "text") {
+        if (data.is_nsfw) {
+          verdictBadge.textContent = data.top_label === "erotica"
+            ? "CẢNH BÁO: TRUYỆN SEX / NỘI DUNG 18+"
+            : "CẢNH BÁO: CHỬI BẬY / TỤC TĨU";
           verdictBadge.className = "badge nsfw";
           assessmentBanner.className = "assessment-banner nsfw";
-          assessmentTitle.textContent = "Không đạt kiểm duyệt — Cần chặn hoặc ẩn nội dung";
+          assessmentTitle.textContent = "Không đạt kiểm duyệt — Phát hiện nội dung vi phạm";
           assessmentDesc.textContent =
-            `Phát hiện dấu hiệu nội dung người lớn/nhạy cảm nghiêm trọng (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Khuyến nghị từ chối hiển thị ảnh này.`;
-        } else {
-          verdictBadge.textContent = "CẢNH BÁO: NHẠY CẢM / GỢI CẢM";
+            `Phát hiện ${formatLabel(data.top_label)} (mức độ ${(data.confidence * 100).toFixed(1)}%). Khuyến nghị chặn hoặc ẩn văn bản này.`;
+        } else if ((data.scores.profanity || 0) >= 0.3 || (data.scores.erotica || 0) >= 0.3) {
+          verdictBadge.textContent = "AN TOÀN (LƯU Ý NHẸ)";
           verdictBadge.className = "badge warn";
           assessmentBanner.className = "assessment-banner warn";
-          assessmentTitle.textContent = "Cần xem xét thủ công hoặc hạn chế hiển thị";
+          assessmentTitle.textContent = "Đạt ngưỡng an toàn nhưng có từ nhạy cảm nhẹ";
           assessmentDesc.textContent =
-            `Ảnh có yếu tố gợi cảm vượt ngưỡng an toàn (${(sensualScore * 100).toFixed(1)}%). Khuyến nghị gắn cảnh báo hoặc kiểm tra lại trước khi xuất bản.`;
+            `Điểm chửi bậy: ${((data.scores.profanity || 0) * 100).toFixed(1)}%, điểm 18+: ${((data.scores.erotica || 0) * 100).toFixed(1)}%. Cân nhắc ngữ cảnh trước khi hiển thị.`;
+        } else {
+          verdictBadge.textContent = "AN TOÀN";
+          verdictBadge.className = "badge safe";
+          assessmentBanner.className = "assessment-banner safe";
+          assessmentTitle.textContent = "Đạt kiểm duyệt — Văn bản phù hợp";
+          assessmentDesc.textContent =
+            `Không phát hiện từ chửi bậy hay nội dung 18+ (độ an toàn ${(data.confidence * 100).toFixed(1)}%).`;
         }
-      } else if (sensualScore >= 0.35) {
-        verdictBadge.textContent = "AN TOÀN (LƯU Ý NHẸ)";
-        verdictBadge.className = "badge warn";
-        assessmentBanner.className = "assessment-banner warn";
-        assessmentTitle.textContent = "Đạt ngưỡng an toàn nhưng có yếu tố gợi cảm nhẹ";
-        assessmentDesc.textContent =
-          `Ảnh được phân loại an toàn (${formatLabel(data.top_label)}), tuy nhiên điểm gợi cảm ở mức ${(sensualScore * 100).toFixed(1)}%. Cân nhắc nếu áp dụng cho môi trường nghiêm ngặt.`;
       } else {
-        verdictBadge.textContent = "AN TOÀN";
-        verdictBadge.className = "badge safe";
-        assessmentBanner.className = "assessment-banner safe";
-        assessmentTitle.textContent = "Đạt kiểm duyệt — Nội dung phù hợp";
-        assessmentDesc.textContent =
-          `Không phát hiện nội dung NSFW (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Ảnh an toàn để sử dụng.`;
+        const pornScore = data.scores["Pornography"] || 0;
+        const hentaiScore = data.scores["Hentai"] || 0;
+        const sensualScore = data.scores["Enticing or Sensual"] || 0;
+
+        if (data.is_nsfw) {
+          if (pornScore >= 0.5 || hentaiScore >= 0.5 || data.top_label === "Pornography" || data.top_label === "Hentai") {
+            verdictBadge.textContent = "CẢNH BÁO: NỘI DUNG NSFW (18+)";
+            verdictBadge.className = "badge nsfw";
+            assessmentBanner.className = "assessment-banner nsfw";
+            assessmentTitle.textContent = "Không đạt kiểm duyệt — Cần chặn hoặc ẩn nội dung";
+            assessmentDesc.textContent =
+              `Phát hiện dấu hiệu nội dung người lớn/nhạy cảm nghiêm trọng (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Khuyến nghị từ chối hiển thị ảnh này.`;
+          } else {
+            verdictBadge.textContent = "CẢNH BÁO: NHẠY CẢM / GỢI CẢM";
+            verdictBadge.className = "badge warn";
+            assessmentBanner.className = "assessment-banner warn";
+            assessmentTitle.textContent = "Cần xem xét thủ công hoặc hạn chế hiển thị";
+            assessmentDesc.textContent =
+              `Ảnh có yếu tố gợi cảm vượt ngưỡng an toàn (${(sensualScore * 100).toFixed(1)}%). Khuyến nghị gắn cảnh báo hoặc kiểm tra lại trước khi xuất bản.`;
+          }
+        } else if (sensualScore >= 0.35) {
+          verdictBadge.textContent = "AN TOÀN (LƯU Ý NHẸ)";
+          verdictBadge.className = "badge warn";
+          assessmentBanner.className = "assessment-banner warn";
+          assessmentTitle.textContent = "Đạt ngưỡng an toàn nhưng có yếu tố gợi cảm nhẹ";
+          assessmentDesc.textContent =
+            `Ảnh được phân loại an toàn (${formatLabel(data.top_label)}), tuy nhiên điểm gợi cảm ở mức ${(sensualScore * 100).toFixed(1)}%. Cân nhắc nếu áp dụng cho môi trường nghiêm ngặt.`;
+        } else {
+          verdictBadge.textContent = "AN TOÀN";
+          verdictBadge.className = "badge safe";
+          assessmentBanner.className = "assessment-banner safe";
+          assessmentTitle.textContent = "Đạt kiểm duyệt — Nội dung phù hợp";
+          assessmentDesc.textContent =
+            `Không phát hiện nội dung NSFW (${formatLabel(data.top_label)}, độ tin cậy ${(data.confidence * 100).toFixed(1)}%). Ảnh an toàn để sử dụng.`;
+        }
       }
+
+      topLabelEl.textContent = LABEL_VI[data.top_label] || data.top_label;
+      confidenceEl.textContent = `${(data.confidence * 100).toFixed(2)}%`;
+      latencyEl.textContent = `${data.latency_ms} ms`;
+
+      scoresList.innerHTML = "";
+      const sorted = Object.entries(data.scores).sort((a, b) => b[1] - a[1]);
+      for (const [label, score] of sorted) {
+        const pct = (score * 100).toFixed(2);
+        const barClass = BAD_LABELS.has(label)
+          ? (score >= 0.5 ? "bad" : "good")
+          : WARN_LABELS.has(label)
+            ? "warn"
+            : (label === "Normal" ? "good" : "");
+        const row = document.createElement("div");
+        row.className = "score-row";
+        row.innerHTML = `
+          <div class="score-label">
+            <span>${formatLabel(label)}</span>
+            <span>${pct}%</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill ${barClass}" style="width: ${pct}%"></div>
+          </div>
+        `;
+        scoresList.appendChild(row);
+      }
+
+      resultCard.classList.add("visible");
+      checkHealth();
     }
 
     async function checkHealth() {
@@ -402,7 +546,8 @@
         if (!res.ok) throw new Error("Unhealthy");
         const data = await res.json();
         healthDot.className = "dot ok";
-        healthText.textContent = data.model_loaded ? "API Sẵn Sàng (Đã tải model)" : "API Sẵn Sàng (Tải khi dùng)";
+        const loadedCount = [data.model_loaded, data.text_model_loaded].filter(Boolean).length;
+        healthText.textContent = loadedCount > 0 ? `API Sẵn Sàng (${loadedCount}/2 model đã tải)` : "API Sẵn Sàng (Tải khi dùng)";
       } catch {
         healthDot.className = "dot err";
         healthText.textContent = "Mất kết nối API";
@@ -470,44 +615,49 @@
         const res = await fetch("/classify", { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.detail || "Phân loại thất bại");
+          throw new Error(data.detail || "Phân loại ảnh thất bại");
         }
-
-        renderAssessment(data);
-        topLabelEl.textContent = LABEL_VI[data.top_label] || data.top_label;
-        confidenceEl.textContent = `${(data.confidence * 100).toFixed(2)}%`;
-        latencyEl.textContent = `${data.latency_ms} ms`;
-
-        scoresList.innerHTML = "";
-        const sorted = Object.entries(data.scores).sort((a, b) => b[1] - a[1]);
-        for (const [label, score] of sorted) {
-          const pct = (score * 100).toFixed(2);
-          const barClass = BAD_LABELS.has(label)
-            ? "bad"
-            : WARN_LABELS.has(label)
-              ? "warn"
-              : (label === "Normal" ? "good" : "");
-          const row = document.createElement("div");
-          row.className = "score-row";
-          row.innerHTML = `
-            <div class="score-label">
-              <span>${formatLabel(label)}</span>
-              <span>${pct}%</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill ${barClass}" style="width: ${pct}%"></div>
-            </div>
-          `;
-          scoresList.appendChild(row);
-        }
-
-        resultCard.classList.add("visible");
-        checkHealth();
+        renderResult(data, "image");
       } catch (err) {
         showError(err.message);
       } finally {
         classifyBtn.disabled = false;
         classifyBtn.textContent = "Phân Loại Ảnh";
+      }
+    });
+
+    clearTextBtn.addEventListener("click", () => {
+      textInput.value = "";
+      resultCard.classList.remove("visible");
+      clearError();
+    });
+
+    classifyTextBtn.addEventListener("click", async () => {
+      const text = textInput.value.trim();
+      if (!text) {
+        showError("Vui lòng nhập văn bản trước khi kiểm tra.");
+        return;
+      }
+      clearError();
+      classifyTextBtn.disabled = true;
+      classifyTextBtn.textContent = "Đang phân tích...";
+
+      try {
+        const res = await fetch("/classify-text", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Phân loại văn bản thất bại");
+        }
+        renderResult(data, "text");
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        classifyTextBtn.disabled = false;
+        classifyTextBtn.textContent = "Kiểm Tra Văn Bản";
       }
     });
 

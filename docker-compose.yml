@@ -9,9 +9,14 @@ services:
     environment:
       - PRELOAD_MODEL=true
       - NSFW_MODEL_NAME=strangerguardhf/nsfw_image_detection
+      - TEXT_MODEL_NAME=vi-nsfw-lexicon-b64-v1
+      - TEXT_TOXIC_THRESHOLD=0.50
       - MAX_IMAGE_SIZE_MB=20
+      - MAX_TEXT_LENGTH=20000
+      - TEXT_POOL_API_KEY=${TEXT_POOL_API_KEY:-}
     volumes:
       - hf_cache:/app/.cache/huggingface
+      - ./app/data:/app/app/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]

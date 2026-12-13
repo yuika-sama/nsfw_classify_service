@@ -7,6 +7,8 @@ Standalone CPU-based NSFW image moderation microservice extracted from `3d_hunyu
 - **REST API (FastAPI):**
   - `GET /health` — Liveness & model readiness check.
   - `POST /classify` — Upload an image (`file`) and receive JSON with `is_nsfw`, `top_label`, `confidence`, per-class `scores`, and `latency_ms`.
+  - `POST /classify-text` — Send JSON `{"text": "..."}` to detect Vietnamese profanity & explicit 18+ erotica using a runtime-decoded base64 lexicon & density engine (`< 2ms`, pushable directly to GitHub).
+  - `POST /text-pool` — Protected by `TEXT_POOL_API_KEY` (from `.env`); appends new terms to `app/data/vi_nsfw_lexicon.b64` and hot-reloads in memory.
 - **Interactive Demo UI:** Served directly at `GET /` with drag-and-drop upload, image preview, and visual score breakdown.
 - **Lightweight Docker:** Multi-stage `python:3.12-slim` image with CPU-only PyTorch and non-root execution.
 - **GitHub CI:** Automated `pytest` API tests and Docker image build + smoke test on push/PR.
@@ -71,7 +73,11 @@ docker compose up --build
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `NSFW_MODEL_NAME` | `strangerguardhf/nsfw_image_detection` | Hugging Face model ID |
-| `PRELOAD_MODEL` | `false` (`true` in `docker-compose.yml`) | Load model at startup instead of first request |
+| `NSFW_MODEL_NAME` | `strangerguardhf/nsfw_image_detection` | Hugging Face image model ID |
+| `TEXT_MODEL_NAME` | `vi-nsfw-lexicon-b64-v1` | Vietnamese text NSFW engine identifier |
+| `TEXT_TOXIC_THRESHOLD` | `0.50` | Score threshold to flag text as `is_nsfw` |
+| `MAX_TEXT_LENGTH` | `20000` | Maximum allowed input text characters |
+| `TEXT_POOL_API_KEY` | *(unset)* | Secret key in `.env` required by `POST /text-pool` |
+| `PRELOAD_MODEL` | `false` (`true` in `docker-compose.yml`) | Load models at startup instead of first request |
 | `MAX_IMAGE_SIZE_MB` | `20` | Maximum allowed upload size in MB |
 | `HF_HOME` | `~/.cache/huggingface` (`/app/.cache/huggingface` in Docker) | Hugging Face cache directory |

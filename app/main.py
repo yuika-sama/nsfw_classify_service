@@ -1,31 +1,75 @@
-"""FastAPI application for the standalone NSFW image classification service."""
+"""FastAPI application for the standalone NSFW image & text classification service."""
 
 from __future__ import annotations
 
+import hmac
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from app.classifier import InvalidImageError, NSFWClassifier
 from app.config import settings
+from app.text_classifier import (
+    InvalidLexiconUpdateError,
+    InvalidTextError,
+    VietnameseTextNSFWClassifier,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 classifier = NSFWClassifier(settings)
+text_classifier = VietnameseTextNSFWClassifier(settings)
+
+
+class TextClassifyRequest(BaseModel):
+    """Request payload for text NSFW / toxicity classification."""
+
+    text: str
+
+
+class TextPoolUpdateRequest(BaseModel):
+    """Request payload to append new terms to the base64 text pool."""
+
+    category: str
+    terms: list[str]
+
+
+def require_text_pool_key(request: Request) -> None:
+    """Verify TEXT_POOL_API_KEY via X-API-Key or Authorization: Bearer <key>."""
+    expected_key = os.getenv("TEXT_POOL_API_KEY", "").strip()
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="TEXT_POOL_API_KEY is not configured in .env / environment.",
+        )
+
+    x_api_key = request.headers.get("x-api-key", "").strip()
+    auth_header = request.headers.get("authorization", "").strip()
+    bearer_token = (
+        auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    )
+    provided = x_api_key or bearer_token
+    if not provided or not hmac.compare_digest(
+        provided.encode("utf-8"), expected_key.encode("utf-8")
+    ):
+        raise HTTPException(status_code=401, detail="Invalid TEXT_POOL_API_KEY.")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if settings.preload_model:
         classifier.load()
+        text_classifier.load()
     yield
 
 
 app = FastAPI(
-    title="NSFW Image Classification Service",
-    description="Standalone CPU-based NSFW image moderation API using SigLIP.",
-    version="1.0.0",
+    title="NSFW Classification Service",
+    description="Standalone CPU-based NSFW image & Vietnamese text moderation API.",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -43,6 +87,8 @@ def health() -> dict[str, object]:
         "status": "ok",
         "model": settings.model_name,
         "model_loaded": classifier.is_loaded,
+        "text_model": settings.text_model_name,
+        "text_model_loaded": text_classifier.is_loaded,
     }
 
 
@@ -66,4 +112,22 @@ async def classify(file: UploadFile = File(...)) -> dict[str, object]:
     try:
         return classifier.classify_bytes(image_bytes)
     except InvalidImageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/classify-text")
+async def classify_text(payload: TextClassifyRequest) -> dict[str, object]:
+    """Classify Vietnamese text for profanity and explicit 18+ content."""
+    try:
+        return text_classifier.classify_text(payload.text)
+    except InvalidTextError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/text-pool", dependencies=[Depends(require_text_pool_key)])
+async def update_text_pool(payload: TextPoolUpdateRequest) -> dict[str, object]:
+    """Append new terms into the base64 text pool and hot-reload matchers."""
+    try:
+        return text_classifier.add_terms(payload.category, payload.terms)
+    except InvalidLexiconUpdateError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
