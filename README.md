@@ -1,15 +1,16 @@
-# NSFW Image Classification Service
+# NSFW Image & Text Classification Service
 
-Standalone CPU-based NSFW image moderation microservice extracted from `3d_hunyuan_be_test`, powered by FastAPI and `strangerguardhf/nsfw_image_detection` (SigLIP).
+Standalone CPU-based NSFW image and Vietnamese text moderation microservice, powered by FastAPI, `strangerguardhf/nsfw_image_detection` (SigLIP), and a runtime-decoded Vietnamese lexicon engine.
 
 ## Features
 
 - **REST API (FastAPI):**
-  - `GET /health` — Liveness & model readiness check.
-  - `POST /classify` — Upload an image (`file`) and receive JSON with `is_nsfw`, `top_label`, `confidence`, per-class `scores`, and `latency_ms`.
-  - `POST /classify-text` — Send JSON `{"text": "..."}` to detect Vietnamese profanity & explicit 18+ erotica using a runtime-decoded base64 lexicon & density engine (`< 2ms`, pushable directly to GitHub).
+  - `GET /health` — Liveness, auth configuration, and model readiness check.
+  - `POST /classify` — Upload an image (`file`) and receive JSON with `is_nsfw`, `top_label`, `confidence`, per-class `scores`, and `latency_ms`. Protected by `API_SECRET_KEY`.
+  - `POST /classify-text` — Send JSON `{"text": "..."}` to detect Vietnamese profanity & explicit 18+ erotica using a runtime-decoded base64 lexicon & density engine (`< 2ms`, pushable directly to GitHub). Protected by `API_SECRET_KEY`.
   - `POST /text-pool` — Protected by `TEXT_POOL_API_KEY` (from `.env`); appends new terms to `app/data/vi_nsfw_lexicon.b64` and hot-reloads in memory.
-- **Interactive Demo UI:** Served directly at `GET /` with drag-and-drop upload, image preview, and visual score breakdown.
+- **API Key Security:** Classification endpoints require `X-API-Key: <API_SECRET_KEY>` or `Authorization: Bearer <API_SECRET_KEY>`.
+- **Interactive Demo UI:** Served directly at `GET /` with an API Secret Key bar (saved in `localStorage`), Image drag-and-drop upload, Vietnamese Text moderation tab, and visual score breakdown.
 - **Lightweight Docker:** Multi-stage `python:3.12-slim` image with CPU-only PyTorch and non-root execution.
 - **GitHub CI:** Automated `pytest` API tests and Docker image build + smoke test on push/PR.
 
@@ -19,17 +20,21 @@ Standalone CPU-based NSFW image moderation microservice extracted from `3d_hunyu
 nsfw_classify_service/
 ├── app/
 │   ├── __init__.py
-│   ├── classifier.py      # SigLIP CPU classifier (lazy/preload, cache recovery)
-│   ├── config.py          # Labels, thresholds, env settings
-│   ├── main.py            # FastAPI endpoints & static UI serving
+│   ├── classifier.py          # SigLIP CPU image classifier (lazy/preload, cache recovery)
+│   ├── text_classifier.py     # Runtime base64 Vietnamese NSFW text classifier
+│   ├── config.py              # Labels, thresholds, env settings
+│   ├── main.py                # FastAPI endpoints, API key auth & static UI serving
+│   ├── data/
+│   │   └── vi_nsfw_lexicon.b64
 │   └── static/
-│       └── index.html     # Demo web UI
+│       └── index.html         # Demo web UI (Image + Text + API Key input)
 ├── tests/
-│   └── test_api.py        # FastAPI TestClient unit tests
+│   └── test_api.py            # FastAPI TestClient unit tests
 ├── .github/workflows/
-│   └── ci.yml             # GitHub Actions CI
+│   └── ci.yml                 # GitHub Actions CI
 ├── Dockerfile
 ├── .dockerignore
+├── .env.example
 ├── docker-compose.yml
 ├── requirements.txt
 └── requirements-dev.txt
@@ -43,7 +48,10 @@ source .venv/bin/activate
 pip install --index-url https://download.pytorch.org/whl/cpu torch
 pip install -r requirements.txt -r requirements-dev.txt
 
-# Run server (lazy-loads model on first /classify request)
+# Copy example env and set your secret keys (API_SECRET_KEY, TEXT_POOL_API_KEY)
+cp .env.example .env
+
+# Run server (lazy-loads image model on first /classify request)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -66,8 +74,23 @@ docker compose up --build
 - Classify image:
   ```bash
   curl -X POST http://localhost:8000/classify \
+    -H "X-API-Key: your-secret-key" \
     -F "file=@/path/to/image.jpg"
   ```
+- Classify text:
+  ```bash
+  curl -X POST http://localhost:8000/classify-text \
+    -H "X-API-Key: your-secret-key" \
+    -H "Content-Type: application/json" \
+    -d '{"text": "Nội dung cần kiểm tra"}'
+  ```
+
+## Deploy on Railway
+
+- **Replica Limits:** `2 vCPU` / `2 GB RAM`, **1 Uvicorn worker** (default in `Dockerfile`).
+- **Networking / Port:** Target Port `8000`, Healthcheck Path `/health`.
+- **Variables:** Set `API_SECRET_KEY` (required), `PORT=8000`, `PRELOAD_MODEL=false` (fast startup; or `true` with higher healthcheck timeout), and optionally `TEXT_POOL_API_KEY`.
+- **Volume (Recommended):** Mount a `1–2 GB` volume at `/app/.cache/huggingface` to persist the SigLIP model cache across redeploys.
 
 ## Environment Variables
 
