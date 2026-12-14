@@ -6,88 +6,74 @@
   <title>Kiểm Duyệt Ảnh &amp; Văn Bản NSFW — Demo</title>
   <style>
     /* ==========================================================================
-       Bookaria Studio — Light Theme Tokens (theo THEME.md)
+       Bookaria Studio — Monochrome Black & White Theme Tokens
        ========================================================================== */
     :root {
-      /* 1. Palette (màu gốc) */
+      /* 1. Palette (thang trắng - xám - đen) */
       --palette-white: #ffffff;
-      --palette-slate-50: #f8fafc;
-      --palette-slate-100: #f1f5f9;
-      --palette-slate-200: #e2e8f0;
-      --palette-slate-300: #cbd5e1;
-      --palette-slate-500: #64748b;
-      --palette-slate-600: #475569;
-      --palette-slate-700: #334155;
-      --palette-slate-900: #0f172a;
-
-      --palette-blue-50: #eff4ff;
-      --palette-blue-200: #c7d7fe;
-      --palette-blue-600: #3653ad;
-      --palette-blue-700: #28428f;
-
-      --palette-emerald-50: #ecfdf5;
-      --palette-emerald-200: #a7f3d0;
-      --palette-emerald-600: #059669;
-      --palette-emerald-700: #047857;
-
-      --palette-amber-50: #fffbeb;
-      --palette-amber-200: #fde68a;
-      --palette-amber-600: #d97706;
-      --palette-amber-800: #92400e;
-
-      --palette-red-50: #fef2f2;
-      --palette-red-200: #fecaca;
-      --palette-red-600: #dc2626;
-      --palette-red-700: #b91c1c;
+      --palette-neutral-50: #fafafa;
+      --palette-neutral-100: #f4f4f5;
+      --palette-neutral-200: #e4e4e7;
+      --palette-neutral-300: #d4d4d8;
+      --palette-neutral-400: #a1a1aa;
+      --palette-neutral-500: #71717a;
+      --palette-neutral-600: #52525b;
+      --palette-neutral-700: #3f3f46;
+      --palette-neutral-800: #27272a;
+      --palette-neutral-900: #18181b;
+      --palette-black: #09090b;
 
       /* 2. Ngữ nghĩa (Semantic tokens) */
-      --bg-canvas: var(--palette-slate-50);
+      --bg-canvas: var(--palette-neutral-50);
       --bg-surface: var(--palette-white);
-      --bg-surface-subtle: var(--palette-slate-100);
-      --bg-hover: var(--palette-slate-100);
-      --bg-selected: var(--palette-blue-50);
+      --bg-surface-subtle: var(--palette-neutral-100);
+      --bg-hover: var(--palette-neutral-100);
+      --bg-selected: var(--palette-neutral-100);
 
-      --text-foreground: var(--palette-slate-900);
-      --text-muted-foreground: var(--palette-slate-600);
+      --text-foreground: var(--palette-black);
+      --text-muted-foreground: var(--palette-neutral-600);
+      --text-accent-foreground: var(--palette-black);
+      --text-destructive: var(--palette-black);
 
-      --border-line: var(--palette-slate-200);
-      --border-input: var(--palette-slate-300);
-      --outline-ring: var(--palette-blue-600);
+      --border-line: var(--palette-neutral-200);
+      --border-input: var(--palette-neutral-300);
+      --outline-ring: var(--palette-black);
 
-      --action-primary: var(--palette-blue-600);
-      --action-primary-hover: var(--palette-blue-700);
+      --action-primary: var(--palette-black);
+      --action-primary-hover: var(--palette-neutral-800);
       --action-primary-fg: var(--palette-white);
 
-      --action-secondary: var(--palette-slate-100);
-      --action-secondary-hover: var(--palette-slate-200);
-      --action-secondary-fg: var(--palette-slate-900);
+      --action-secondary: var(--palette-neutral-100);
+      --action-secondary-hover: var(--palette-neutral-200);
+      --action-secondary-fg: var(--palette-black);
 
-      --action-destructive: var(--palette-red-600);
-      --action-destructive-hover: var(--palette-red-700);
+      --action-destructive: var(--palette-black);
+      --action-destructive-hover: var(--palette-neutral-800);
       --action-destructive-fg: var(--palette-white);
 
-      --status-neutral-bg: var(--palette-slate-100);
-      --status-neutral-fg: var(--palette-slate-700);
-      --status-neutral-border: var(--palette-slate-200);
+      --status-neutral-bg: var(--palette-neutral-100);
+      --status-neutral-fg: var(--palette-neutral-700);
+      --status-neutral-border: var(--palette-neutral-200);
+      --status-neutral-bar: var(--palette-neutral-500);
 
-      --status-info-bg: var(--palette-blue-50);
-      --status-info-fg: var(--palette-blue-700);
-      --status-info-border: var(--palette-blue-200);
+      --status-info-bg: var(--palette-neutral-100);
+      --status-info-fg: var(--palette-black);
+      --status-info-border: var(--palette-neutral-300);
 
-      --status-success-bg: var(--palette-emerald-50);
-      --status-success-fg: var(--palette-emerald-700);
-      --status-success-border: var(--palette-emerald-200);
-      --status-success-bar: var(--palette-emerald-600);
+      --status-success-bg: var(--palette-white);
+      --status-success-fg: var(--palette-black);
+      --status-success-border: var(--palette-neutral-300);
+      --status-success-bar: var(--palette-neutral-600);
 
-      --status-warning-bg: var(--palette-amber-50);
-      --status-warning-fg: var(--palette-amber-800);
-      --status-warning-border: var(--palette-amber-200);
-      --status-warning-bar: var(--palette-amber-600);
+      --status-warning-bg: var(--palette-neutral-100);
+      --status-warning-fg: var(--palette-black);
+      --status-warning-border: var(--palette-neutral-400);
+      --status-warning-bar: var(--palette-neutral-700);
 
-      --status-danger-bg: var(--palette-red-50);
-      --status-danger-fg: var(--palette-red-700);
-      --status-danger-border: var(--palette-red-200);
-      --status-danger-bar: var(--palette-red-600);
+      --status-danger-bg: var(--palette-black);
+      --status-danger-fg: var(--palette-white);
+      --status-danger-border: var(--palette-black);
+      --status-danger-bar: var(--palette-black);
 
       /* 3. Font & Thang chữ (rem theo 16px) */
       --font-body: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -286,11 +272,14 @@
       width: 8px;
       height: 8px;
       border-radius: var(--radius-full);
-      background-color: var(--palette-slate-500);
+      background-color: var(--status-neutral-bar);
       flex-shrink: 0;
     }
-    .dot.ok { background-color: var(--status-success-bar); }
-    .dot.err { background-color: var(--status-danger-bar); }
+    .dot.ok { background-color: var(--palette-black); }
+    .dot.err {
+      background-color: transparent;
+      border: 2px solid var(--palette-black);
+    }
 
     /* Surface Card */
     .card {
@@ -317,6 +306,16 @@
     .field-hint {
       font-size: var(--text-xs);
       color: var(--text-muted-foreground);
+    }
+
+    .field-hint code {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      padding: 0.125rem var(--space-1);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-line);
+      color: var(--text-foreground);
     }
 
     .input-group {
@@ -360,12 +359,12 @@
 
     .tab-btn:hover:not(.active) {
       color: var(--text-foreground);
-      background-color: rgba(255, 255, 255, 0.6);
+      background-color: var(--bg-surface);
     }
 
     .tab-btn.active {
       background-color: var(--bg-surface);
-      color: var(--action-primary);
+      color: var(--text-accent-foreground);
       border-color: var(--border-line);
       box-shadow: var(--shadow-card);
     }
