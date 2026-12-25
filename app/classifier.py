@@ -6,6 +6,7 @@ import io
 import logging
 import os
 import shutil
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -23,6 +24,10 @@ class InvalidImageError(ValueError):
     """Raised when uploaded bytes cannot be decoded as a valid image."""
 
 
+class ModelLoadError(RuntimeError):
+    """Raised when the NSFW image model cannot be downloaded or loaded."""
+
+
 class NSFWClassifier:
     """Thread-safe lazy-loading CPU classifier for NSFW image detection."""
 
@@ -36,15 +41,37 @@ class NSFWClassifier:
     def is_loaded(self) -> bool:
         return self.model is not None and self.processor is not None
 
-    def _clear_corrupt_cache(self) -> None:
-        hf_home = Path(
+    def _get_cache_dir(self) -> Path:
+        configured = Path(
             os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
         )
+        hub_dir = configured / "hub"
+        try:
+            hub_dir.mkdir(parents=True, exist_ok=True)
+            probe = hub_dir / ".write_test"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return hub_dir
+        except OSError as exc:
+            fallback = Path(tempfile.gettempdir()) / "huggingface" / "hub"
+            fallback.mkdir(parents=True, exist_ok=True)
+            logger.warning(
+                "HF cache directory %s is not writable (%s). Falling back to %s.",
+                hub_dir,
+                exc,
+                fallback,
+            )
+            return fallback
+
+    def _clear_corrupt_cache(self, cache_dir: Path | None = None) -> None:
+        hub_dir = cache_dir or Path(
+            os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
+        ) / "hub"
         for repo_dir_name in (
             "models--strangerguardhf--nsfw_image_detection",
             "models--strangerguardhf--nsfw-image-detection",
         ):
-            repo_dir = hf_home / "hub" / repo_dir_name
+            repo_dir = hub_dir / repo_dir_name
             if repo_dir.exists():
                 logger.info("Removing potentially corrupt HF cache at %s", repo_dir)
                 shutil.rmtree(repo_dir, ignore_errors=True)
@@ -53,6 +80,7 @@ class NSFWClassifier:
         self,
         model_id: str,
         *,
+        cache_dir: Path,
         local_files_only: bool = False,
         force_download: bool = False,
     ) -> tuple[Any, Any]:
@@ -60,11 +88,13 @@ class NSFWClassifier:
 
         processor = AutoImageProcessor.from_pretrained(
             model_id,
+            cache_dir=str(cache_dir),
             local_files_only=local_files_only,
             force_download=force_download,
         )
         model = SiglipForImageClassification.from_pretrained(
             model_id,
+            cache_dir=str(cache_dir),
             local_files_only=local_files_only,
             force_download=force_download,
         ).to("cpu")
@@ -80,29 +110,48 @@ class NSFWClassifier:
                 return self.processor, self.model
 
             model_name = self.config.model_name
-            logger.info("Loading NSFW model (%s) on CPU...", model_name)
+            cache_dir = self._get_cache_dir()
+            logger.info(
+                "Loading NSFW model (%s) on CPU (cache_dir=%s)...",
+                model_name,
+                cache_dir,
+            )
 
             try:
                 try:
                     processor, model = self._load_from_hub(
-                        model_name, local_files_only=True
+                        model_name, cache_dir=cache_dir, local_files_only=True
                     )
                 except OSError:
-                    processor, model = self._load_from_hub(model_name)
+                    processor, model = self._load_from_hub(
+                        model_name, cache_dir=cache_dir
+                    )
             except Exception as exc:
                 logger.warning(
                     "Initial NSFW model load failed (%s). Clearing cache and retrying...",
                     exc,
                 )
-                self._clear_corrupt_cache()
+                self._clear_corrupt_cache(cache_dir)
                 try:
                     processor, model = self._load_from_hub(
-                        model_name, force_download=True
+                        model_name, cache_dir=cache_dir, force_download=True
                     )
-                except Exception:
-                    processor, model = self._load_from_hub(
-                        self.config.fallback_model_name, force_download=True
-                    )
+                except Exception as primary_exc:
+                    try:
+                        processor, model = self._load_from_hub(
+                            self.config.fallback_model_name,
+                            cache_dir=cache_dir,
+                            force_download=True,
+                        )
+                    except Exception as fallback_exc:
+                        logger.exception(
+                            "Failed to load NSFW image model (%s / fallback %s).",
+                            model_name,
+                            self.config.fallback_model_name,
+                        )
+                        raise ModelLoadError(
+                            f"Failed to load image classification model ({type(fallback_exc).__name__}): {fallback_exc}"
+                        ) from primary_exc
 
             model.eval()
             self.processor = processor

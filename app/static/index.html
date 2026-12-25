@@ -1026,6 +1026,29 @@
       clearError();
     });
 
+    async function parseJsonResponse(res, fallbackMessage) {
+      const raw = await res.text();
+      let data = null;
+      if (raw) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = null;
+        }
+      }
+      if (!res.ok) {
+        const detail =
+          (data && typeof data.detail === "string" && data.detail) ||
+          (raw && raw.trim()) ||
+          fallbackMessage;
+        throw new Error(`HTTP ${res.status}: ${detail}`);
+      }
+      if (!data) {
+        throw new Error(fallbackMessage);
+      }
+      return data;
+    }
+
     classifyBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
       clearError();
@@ -1040,10 +1063,7 @@
           headers: getAuthHeaders(),
           body: formData
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.detail || "Phân loại ảnh thất bại");
-        }
+        const data = await parseJsonResponse(res, "Phân loại ảnh thất bại");
         renderResult(data, "image");
       } catch (err) {
         showError(err.message);
@@ -1081,10 +1101,7 @@
           headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ text })
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.detail || "Phân loại văn bản thất bại");
-        }
+        const data = await parseJsonResponse(res, "Phân loại văn bản thất bại");
         renderResult(data, "text");
       } catch (err) {
         showError(err.message);

@@ -282,3 +282,39 @@ def test_classify_requires_api_secret_key(monkeypatch: pytest.MonkeyPatch) -> No
         json={"text": "xin chào"},
     )
     assert res_bearer.status_code == 200
+
+
+def test_classify_returns_json_on_model_load_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.classifier import ModelLoadError
+
+    def _boom(_: bytes) -> dict[str, object]:
+        raise ModelLoadError("Failed to load image classification model (PermissionError): denied")
+
+    monkeypatch.setattr(classifier, "classify_bytes", _boom)
+    client = _auth_client()
+    res = client.post(
+        "/classify",
+        files={"file": ("safe.png", _make_png_bytes(), "image/png")},
+    )
+    assert res.status_code == 503
+    assert "application/json" in res.headers["content-type"]
+    assert "PermissionError" in res.json()["detail"]
+
+
+def test_classify_returns_json_on_unexpected_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _boom(_: bytes) -> dict[str, object]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(classifier, "classify_bytes", _boom)
+    client = TestClient(
+        app,
+        headers={"X-API-Key": TEST_API_KEY},
+        raise_server_exceptions=False,
+    )
+    res = client.post(
+        "/classify",
+        files={"file": ("safe.png", _make_png_bytes(), "image/png")},
+    )
+    assert res.status_code == 500
+    assert "application/json" in res.headers["content-type"]
+    assert "RuntimeError" in res.json()["detail"]

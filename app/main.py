@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.auth import require_api_key, require_text_pool_key
-from app.classifier import InvalidImageError, NSFWClassifier
+from app.classifier import InvalidImageError, ModelLoadError, NSFWClassifier
 from app.config import settings
 from app.schemas import TextClassifyRequest, TextPoolUpdateRequest
 from app.text_classifier import (
@@ -19,6 +20,7 @@ from app.text_classifier import (
     VietnameseTextNSFWClassifier,
 )
 
+logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 classifier = NSFWClassifier(settings)
 text_classifier = VietnameseTextNSFWClassifier(settings)
@@ -38,6 +40,16 @@ app = FastAPI(
     version="1.2.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return structured JSON instead of plain-text 500 Internal Server Error."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Internal server error ({type(exc).__name__}). Check server logs for details."},
+    )
 
 
 @app.get("/", include_in_schema=False)
@@ -81,6 +93,8 @@ async def classify(file: UploadFile = File(...)) -> dict[str, object]:
         return classifier.classify_bytes(image_bytes)
     except InvalidImageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ModelLoadError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/classify-text", dependencies=[Depends(require_api_key)])
