@@ -46,22 +46,33 @@ class NSFWClassifier:
             os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
         )
         hub_dir = configured / "hub"
+        xet_dir = configured / "xet"
         try:
-            hub_dir.mkdir(parents=True, exist_ok=True)
-            probe = hub_dir / ".write_test"
-            probe.write_text("", encoding="utf-8")
-            probe.unlink(missing_ok=True)
+            for d in (configured, hub_dir, xet_dir):
+                d.mkdir(parents=True, exist_ok=True)
+                probe = d / ".write_test"
+                probe.write_text("", encoding="utf-8")
+                probe.unlink(missing_ok=True)
             return hub_dir
         except OSError as exc:
-            fallback = Path(tempfile.gettempdir()) / "huggingface" / "hub"
-            fallback.mkdir(parents=True, exist_ok=True)
+            fallback_root = Path(tempfile.gettempdir()) / "huggingface"
+            fallback_hub = fallback_root / "hub"
+            fallback_xet = fallback_root / "xet"
+            fallback_hub.mkdir(parents=True, exist_ok=True)
+            fallback_xet.mkdir(parents=True, exist_ok=True)
+            # Ensure huggingface_hub and hf_xet (Rust downloader) also stop
+            # writing to the unwritable HF_HOME volume.
+            os.environ["HF_HOME"] = str(fallback_root)
+            os.environ["HF_HUB_CACHE"] = str(fallback_hub)
+            os.environ["HUGGINGFACE_HUB_CACHE"] = str(fallback_hub)
+            os.environ["HF_XET_CACHE"] = str(fallback_xet)
             logger.warning(
                 "HF cache directory %s is not writable (%s). Falling back to %s.",
-                hub_dir,
+                configured,
                 exc,
-                fallback,
+                fallback_root,
             )
-            return fallback
+            return fallback_hub
 
     def _clear_corrupt_cache(self, cache_dir: Path | None = None) -> None:
         hub_dir = cache_dir or Path(
